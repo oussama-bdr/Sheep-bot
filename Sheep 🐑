@@ -1,0 +1,127 @@
+import logging
+from telegram import Update
+from telegram.ext import Application, CommandHandler, MessageHandler, filters, ContextTypes, ConversationHandler
+import requests
+
+BOT_TOKEN = '8829981531:AAG_j42XhptltE_ahyG5aUOys1HYavgc8sc'  # ⚠️ ستستبدله بالتوكن الحقيقي
+
+FULL_NAME, PHONE, NIN, LOCATION = range(4)
+
+logging.basicConfig(format='%(asctime)s - %(name)s - %(levelname)s - %(message)s', level=logging.INFO)
+logger = logging.getLogger(__name__)
+
+async def check_site_status(context: ContextTypes.DEFAULT_TYPE):
+    chat_id = context.job.chat_id
+    try:
+        response = requests.get('https://adhahi.dz', timeout=15)
+        if response.status_code == 200:
+            await context.bot.send_message(chat_id=chat_id, text="✅ الموقع adhahi.dz يبدو متاحاً حالياً. يمكنك البدء في التسجيل!")
+    except:
+        pass
+
+async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    user_id = update.effective_chat.id
+    await update.message.reply_text(
+        "👋 أهلاً بك في **مساعد أضاحي**!\n\n"
+        "سأراقب موقع adhahi.dz وأخبرك فوراً عندما يصبح متاحاً.\n"
+        "استخدم /register لتخزين بياناتك لتجهيزها قبل التسجيل.\n"
+        "استخدم /steps لمعرفة خطوات التسجيل اليدوي."
+    )
+    context.job_queue.run_repeating(check_site_status, interval=600, first=10, chat_id=user_id)
+
+async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    help_text = (
+        "🐏 **بوت مساعد أضاحي**\n\n"
+        "/start - بدء المراقبة\n"
+        "/register - تخزين بياناتك\n"
+        "/mydata - عرض بياناتك المخزنة\n"
+        "/steps - خطوات التسجيل\n"
+        "/help - هذه القائمة"
+    )
+    await update.message.reply_text(help_text)
+
+async def steps_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    steps_text = (
+        "📝 **خطوات التسجيل اليدوي على adhahi.dz:**\n\n"
+        "1. افتح الرابط: adhahi.dz/register\n"
+        "2. اضغط 'احجز أضحيتك'.\n"
+        "3. املأ البيانات:\n"
+        "   - الاسم الكامل\n"
+        "   - رقم الهاتف\n"
+        "   - رقم التعريف الوطني\n"
+        "   - اختر ولاية: قالمة\n"
+        "4. اضغط 'تسجيل'.\n\n"
+        "استخدم /mydata لنسخ بياناتك بسرعة."
+    )
+    await update.message.reply_text(steps_text, parse_mode='Markdown')
+
+async def start_register(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    await update.message.reply_text("ما هو اسمك الكامل (الاسم واللقب)؟")
+    return FULL_NAME
+
+async def get_full_name(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    context.user_data['full_name'] = update.message.text
+    await update.message.reply_text("تم حفظ الاسم. الآن أدخل رقم هاتفك (05XX XX XX XX):")
+    return PHONE
+
+async def get_phone(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    context.user_data['phone'] = update.message.text
+    await update.message.reply_text("تم حفظ الهاتف. أدخل رقم التعريف الوطني (NIN):")
+    return NIN
+
+async def get_nin(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    context.user_data['nin'] = update.message.text
+    await update.message.reply_text("تم حفظ رقم التعريف. أكد ولايتك (اكتب: قالمة):")
+    return LOCATION
+
+async def get_location(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    location = update.message.text
+    if 'قالمة' in location or 'guelma' in location.lower():
+        context.user_data['location'] = 'قالمة'
+        await update.message.reply_text("✅ تم تأكيد ولاية قالمة. تم تخزين جميع بياناتك بنجاح!\nاستخدم /mydata لعرضها.")
+    else:
+        await update.message.reply_text("⚠️ يرجى كتابة 'قالمة' بشكل صحيح. أعد إدخال الولاية:")
+        return LOCATION
+    return ConversationHandler.END
+
+async def cancel(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    await update.message.reply_text("تم إلغاء تخزين البيانات.")
+    return ConversationHandler.END
+
+async def my_data(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    user_data = context.user_data
+    if not user_data:
+        await update.message.reply_text("لم تخزن بيانات بعد. استخدم /register.")
+        return
+    data_text = (
+        "📋 **بياناتك:**\n"
+        f"👤 الاسم: {user_data.get('full_name', 'غير متوفر')}\n"
+        f"📞 الهاتف: {user_data.get('phone', 'غير متوفر')}\n"
+        f"🆔 التعريف: {user_data.get('nin', 'غير متوفر')}\n"
+        f"📍 الولاية: {user_data.get('location', 'غير متوفر')}"
+    )
+    await update.message.reply_text(data_text, parse_mode='Markdown')
+
+def main():
+    app = Application.builder().token(BOT_TOKEN).build()
+    conv_handler = ConversationHandler(
+        entry_points=[CommandHandler('register', start_register)],
+        states={
+            FULL_NAME: [MessageHandler(filters.TEXT & ~filters.COMMAND, get_full_name)],
+            PHONE: [MessageHandler(filters.TEXT & ~filters.COMMAND, get_phone)],
+            NIN: [MessageHandler(filters.TEXT & ~filters.COMMAND, get_nin)],
+            LOCATION: [MessageHandler(filters.TEXT & ~filters.COMMAND, get_location)],
+        },
+        fallbacks=[CommandHandler('cancel', cancel)],
+    )
+    app.add_handler(CommandHandler("start", start))
+    app.add_handler(CommandHandler("help", help_command))
+    app.add_handler(CommandHandler("steps", steps_command))
+    app.add_handler(CommandHandler("mydata", my_data))
+    app.add_handler(conv_handler)
+
+    print("🤖 بوت مساعد أضاحي يعمل الآن...")
+    app.run_polling()
+
+if __name__ == '__main__':
+    main()
